@@ -242,14 +242,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
         : selectedClientStage
     : "Signed";
 
-  const {
-    data: clientsPage,
-    isLoading,
-    isFetching,
-    refetch,
-  } = useClients({
-    page: currentPage,
-    limit: pageSize,
+  const sharedFilterParams = {
     search: debouncedSearch || undefined,
     name: debouncedName || undefined,
     clientId: debouncedClientId || undefined,
@@ -260,10 +253,41 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
     salesLead: debouncedSalesLead || undefined,
     referredBy: debouncedReferredBy || undefined,
     createdBy: debouncedCreatedBy || undefined,
+    topLevelOnly: true,
+  };
+
+  const {
+    data: clientsPage,
+    isLoading,
+    isFetching,
+    refetch,
+  } = useClients({
+    page: currentPage,
+    limit: pageSize,
+    ...sharedFilterParams,
     clientStage: fetchStage,
     engagementCategory: isCategoryActive ? selectedEngagementCategory : undefined,
-    topLevelOnly: true,
   });
+
+  const {
+    data: newLeadsSummary,
+    refetch: refetchNewLeads,
+  } = useClients(
+    {
+      page: 1,
+      limit: 1,
+      ...sharedFilterParams,
+      clientStage: "Lead",
+    },
+    { enabled: isLeads }
+  );
+
+  const refreshClients = async () => {
+    await Promise.all([
+      refetch(),
+      ...(isLeads ? [refetchNewLeads()] : []),
+    ]);
+  };
 
   const allClients: Client[] = useMemo(() => {
     return (clientsPage?.clients ?? []).map((c) => ({
@@ -337,7 +361,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
       await Promise.all(
         Array.from(selectedRows).map((clientId) => deleteClient(clientId))
       );
-      await refetch();
+      await refreshClients();
       setSelectedRows(new Set());
       toast.success(
         `${selectedRows.size} ${entityName.toLowerCase()}(s) deleted successfully`
@@ -365,7 +389,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
     try {
       await updateClientStage(pendingChange.clientId, pendingChange.stage);
       setShowConfirmDialog(false);
-      refetch();
+      refreshClients();
       toast.success(`${entityName} stage updated to ${pendingChange.stage}`);
     } catch (err: any) {
       setError(
@@ -404,7 +428,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
         channel,
         sentDate
       );
-      refetch();
+      refreshClients();
       toast.success(
         `${entityName} status updated to ${pendingStatusChange.status}`
       );
@@ -612,7 +636,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
               type="button"
               variant="outlined"
               size="small"
-              onClick={() => refetch()}
+              onClick={() => refreshClients()}
               disabled={isFetching}
               title="Refresh"
               sx={{
@@ -710,6 +734,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
             selectedStage={selectedClientStage}
             selectedEngagementCategory={selectedEngagementCategory}
             engagementCounts={clientsPage?.engagementCounts}
+            newLeadsCount={newLeadsSummary?.totalCount}
             onSelectStage={isLeads ? setSelectedClientStage : undefined}
             onSelectEngagementCategory={isLeads ? setSelectedEngagementCategory : undefined}
           />

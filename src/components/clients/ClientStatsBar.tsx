@@ -6,7 +6,6 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import Chip from "@mui/material/Chip";
 import AccessTimeOutlinedIcon from "@mui/icons-material/AccessTimeOutlined";
-import TrendingUpOutlinedIcon from "@mui/icons-material/TrendingUpOutlined";
 import CheckCircleOutlineOutlinedIcon from "@mui/icons-material/CheckCircleOutlineOutlined";
 import HourglassEmptyOutlinedIcon from "@mui/icons-material/HourglassEmptyOutlined";
 import BoltOutlinedIcon from "@mui/icons-material/BoltOutlined";
@@ -26,6 +25,7 @@ interface ClientStatsBarProps {
   selectedStage?: string;
   selectedEngagementCategory?: string;
   engagementCounts?: EngagementCounts;
+  newLeadsCount?: number;
   onSelectStage?: (stage: string) => void;
   onSelectEngagementCategory?: (category: string) => void;
   className?: string;
@@ -38,6 +38,7 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
   selectedStage = "All",
   selectedEngagementCategory = "All",
   engagementCounts,
+  newLeadsCount,
   onSelectStage,
   onSelectEngagementCategory,
   className,
@@ -47,7 +48,6 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
   // Calculate quick fallback metrics from loaded clients
   const stageCounts = React.useMemo(() => {
     let leadCount = 0;
-    let engagedCount = 0;
     let signedCount = 0;
     let lowEngagedCount = 0;
     let earlyEngagedCount = 0;
@@ -55,7 +55,6 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
 
     clients.forEach((c) => {
       if (c.clientStage === "Lead") leadCount++;
-      else if (c.clientStage === "Engaged") engagedCount++;
       else if (c.clientStage === "Signed") signedCount++;
 
       const cat = c.engagementCategory?.toLowerCase() || "";
@@ -66,7 +65,6 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
 
     return {
       leadCount,
-      engagedCount,
       signedCount,
       lowEngagedCount,
       earlyEngagedCount,
@@ -78,7 +76,6 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
   const isCategoryActive = selectedEngagementCategory && selectedEngagementCategory !== "All";
   const isAllActive = selectedStage === "All" && !isCategoryActive;
   const isLeadActive = selectedStage === "Lead" && !isCategoryActive;
-  const isEngagedActive = selectedStage === "Engaged" && !isCategoryActive;
   const isLowActive = selectedEngagementCategory === "Low Engaged" || selectedEngagementCategory === "low-engaged";
   const isEarlyActive = selectedEngagementCategory === "Early Engaged" || selectedEngagementCategory === "early-engaged";
   const isHighActive = selectedEngagementCategory === "High Engaged" || selectedEngagementCategory === "high-engaged";
@@ -91,11 +88,6 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
 
   const handleSelectLead = () => {
     onSelectStage?.("Lead");
-    onSelectEngagementCategory?.("All");
-  };
-
-  const handleSelectEngaged = () => {
-    onSelectStage?.("Engaged");
     onSelectEngagementCategory?.("All");
   };
 
@@ -194,7 +186,7 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
             <AccessTimeOutlinedIcon sx={{ fontSize: 14, color: "#00B8D9" }} />
             <span>New Leads</span>
             <Chip
-              label={stageCounts.leadCount}
+              label={newLeadsCount ?? stageCounts.leadCount}
               size="small"
               sx={{
                 height: 16,
@@ -202,50 +194,6 @@ export const ClientStatsBar: React.FC<ClientStatsBarProps> = ({
                 fontWeight: 800,
                 bgcolor: isLeadActive ? "#00B8D9" : "rgba(0, 184, 217, 0.12)",
                 color: isLeadActive ? "#FFFFFF" : "#00B8D9",
-                border: 0,
-                "& .MuiChip-label": { px: 0.6 },
-              }}
-            />
-          </Button>
-
-          {/* Engaged Stage Pill */}
-          <Button
-            type="button"
-            onClick={handleSelectEngaged}
-            variant="text"
-            size="small"
-            sx={{
-              height: 28,
-              px: 1.25,
-              borderRadius: "8px",
-              textTransform: "none",
-              fontWeight: 700,
-              fontSize: "11px",
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              flexShrink: 0,
-              bgcolor: isEngagedActive ? "rgba(255, 171, 0, 0.12)" : "background.paper",
-              color: isEngagedActive ? "#FFAB00" : "text.secondary",
-              border: 1,
-              borderColor: isEngagedActive ? "rgba(255, 171, 0, 0.35)" : "divider",
-              "&:hover": {
-                bgcolor: isEngagedActive ? "rgba(255, 171, 0, 0.18)" : "rgba(145, 158, 171, 0.08)",
-                color: isEngagedActive ? "#E09700" : "text.primary",
-              },
-            }}
-          >
-            <TrendingUpOutlinedIcon sx={{ fontSize: 14, color: "#FFAB00" }} />
-            <span>Engaged</span>
-            <Chip
-              label={stageCounts.engagedCount}
-              size="small"
-              sx={{
-                height: 16,
-                fontSize: "0.625rem",
-                fontWeight: 800,
-                bgcolor: isEngagedActive ? "#FFAB00" : "rgba(255, 171, 0, 0.12)",
-                color: isEngagedActive ? "#FFFFFF" : "#FFAB00",
                 border: 0,
                 "& .MuiChip-label": { px: 0.6 },
               }}
