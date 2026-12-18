@@ -35,12 +35,16 @@ export interface ClientsPage {
   };
 }
 
-export function useClients(params: ClientsQueryParams = {}) {
+export function useClients(
+  params: ClientsQueryParams = {},
+  options?: { enabled?: boolean }
+) {
   const { page = 1, limit = 10, ...rest } = params;
 
   return useQuery<ClientsPage>({
     queryKey: ["clients", { page, limit, ...rest }],
     queryFn: () => getClients({ page, limit, ...rest }),
+    enabled: options?.enabled ?? true,
   });
 }
 

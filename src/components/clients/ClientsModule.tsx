@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
@@ -74,16 +74,24 @@ import FilterAltOffOutlinedIcon from "@mui/icons-material/FilterAltOffOutlined";
 
 interface Client extends ClientCardItem {}
 
-function useDebounce<T>(value: T, delay: number): T {
+function useDebounce<T>(value: T, delay: number, syncVersion = 0): T {
   const [debouncedValue, setDebouncedValue] = useState<T>(value);
+  const lastSyncVersionRef = useRef(syncVersion);
+
   useEffect(() => {
+    if (lastSyncVersionRef.current !== syncVersion) {
+      lastSyncVersionRef.current = syncVersion;
+      setDebouncedValue(value);
+      return;
+    }
     const handler = setTimeout(() => {
       setDebouncedValue(value);
     }, delay);
     return () => {
       clearTimeout(handler);
     };
-  }, [value, delay]);
+  }, [value, delay, syncVersion]);
+
   return debouncedValue;
 }
 
@@ -104,6 +112,12 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
   const isLeads = moduleType === "leads";
   const entityName = isLeads ? "Lead" : "Client";
   const entityNamePlural = isLeads ? "Leads" : "Clients";
+  const storageKey = `cliqhire:${moduleType}:listState`;
+
+  // Persistence hydration flags
+  const [syncVersion, setSyncVersion] = useState(0);
+  const [isRestored, setIsRestored] = useState(false);
+  const prevFilterKeyRef = useRef<string | null>(null);
 
   // View mode
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
@@ -134,16 +148,16 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
   const [selectedEngagementCategory, setSelectedEngagementCategory] = useState<string>("All");
 
   // Debounced filters
-  const debouncedSearch = useDebounce(searchInput, 300);
-  const debouncedName = useDebounce(nameInput, 300);
-  const debouncedClientId = useDebounce(clientIdInput, 300);
-  const debouncedEmail = useDebounce(emailInput, 300);
-  const debouncedPhoneNumber = useDebounce(phoneNumberInput, 300);
-  const debouncedIndustry = useDebounce(industryInput, 300);
-  const debouncedLocation = useDebounce(locationInput, 300);
-  const debouncedSalesLead = useDebounce(salesLeadInput, 300);
-  const debouncedReferredBy = useDebounce(referredByInput, 300);
-  const debouncedCreatedBy = useDebounce(createdByInput, 300);
+  const debouncedSearch = useDebounce(searchInput, 300, syncVersion);
+  const debouncedName = useDebounce(nameInput, 300, syncVersion);
+  const debouncedClientId = useDebounce(clientIdInput, 300, syncVersion);
+  const debouncedEmail = useDebounce(emailInput, 300, syncVersion);
+  const debouncedPhoneNumber = useDebounce(phoneNumberInput, 300, syncVersion);
+  const debouncedIndustry = useDebounce(industryInput, 300, syncVersion);
+  const debouncedLocation = useDebounce(locationInput, 300, syncVersion);
+  const debouncedSalesLead = useDebounce(salesLeadInput, 300, syncVersion);
+  const debouncedReferredBy = useDebounce(referredByInput, 300, syncVersion);
+  const debouncedCreatedBy = useDebounce(createdByInput, 300, syncVersion);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -170,10 +184,125 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
 
   const { mutateAsync: exportClientsMutation } = useExportClients();
 
-  // Reset page when filters change
+  // Restore filters, pagination, and view mode from sessionStorage on mount
   useEffect(() => {
-    setCurrentPage(1);
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (typeof saved.searchInput === "string") setSearchInput(saved.searchInput);
+        if (typeof saved.nameInput === "string") setNameInput(saved.nameInput);
+        if (typeof saved.clientIdInput === "string") setClientIdInput(saved.clientIdInput);
+        if (typeof saved.emailInput === "string") setEmailInput(saved.emailInput);
+        if (typeof saved.phoneNumberInput === "string") setPhoneNumberInput(saved.phoneNumberInput);
+        if (typeof saved.industryInput === "string") setIndustryInput(saved.industryInput);
+        if (typeof saved.locationInput === "string") setLocationInput(saved.locationInput);
+        if (typeof saved.salesLeadInput === "string") setSalesLeadInput(saved.salesLeadInput);
+        if (typeof saved.referredByInput === "string") setReferredByInput(saved.referredByInput);
+        if (typeof saved.createdByInput === "string") setCreatedByInput(saved.createdByInput);
+        if (isLeads && typeof saved.selectedClientStage === "string") {
+          setSelectedClientStage(saved.selectedClientStage);
+        }
+        if (isLeads && typeof saved.selectedEngagementCategory === "string") {
+          setSelectedEngagementCategory(saved.selectedEngagementCategory);
+        }
+        if (typeof saved.currentPage === "number" && saved.currentPage >= 1) {
+          setCurrentPage(saved.currentPage);
+        }
+        if (typeof saved.pageSize === "number" && saved.pageSize > 0) {
+          setPageSize(saved.pageSize);
+        }
+        if (saved.viewMode === "table" || saved.viewMode === "grid") {
+          setViewMode(saved.viewMode);
+        }
+      }
+    } catch {
+      // Ignore invalid/unavailable sessionStorage
+    }
+    setSyncVersion((v) => v + 1);
+  }, [storageKey, isLeads]);
+
+  // Mark restored after debounced values have synced
+  useEffect(() => {
+    if (syncVersion > 0) {
+      setIsRestored(true);
+    }
+  }, [syncVersion]);
+
+  // Persist filters, pagination, and view mode in sessionStorage
+  useEffect(() => {
+    if (!isRestored) return;
+    try {
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          searchInput,
+          nameInput,
+          clientIdInput,
+          emailInput,
+          phoneNumberInput,
+          industryInput,
+          locationInput,
+          salesLeadInput,
+          referredByInput,
+          createdByInput,
+          selectedClientStage,
+          selectedEngagementCategory,
+          currentPage,
+          pageSize,
+          viewMode,
+        })
+      );
+    } catch {
+      // Ignore storage quota/access errors
+    }
   }, [
+    isRestored,
+    storageKey,
+    searchInput,
+    nameInput,
+    clientIdInput,
+    emailInput,
+    phoneNumberInput,
+    industryInput,
+    locationInput,
+    salesLeadInput,
+    referredByInput,
+    createdByInput,
+    selectedClientStage,
+    selectedEngagementCategory,
+    currentPage,
+    pageSize,
+    viewMode,
+  ]);
+
+  // Reset page when filters change (skipping initial mount/restoration)
+  useEffect(() => {
+    if (!isRestored) return;
+    const currentFilterKey = JSON.stringify([
+      debouncedSearch,
+      debouncedName,
+      debouncedClientId,
+      debouncedEmail,
+      debouncedPhoneNumber,
+      debouncedIndustry,
+      debouncedLocation,
+      debouncedSalesLead,
+      debouncedReferredBy,
+      debouncedCreatedBy,
+      selectedClientStage,
+      selectedEngagementCategory,
+    ]);
+    if (prevFilterKeyRef.current === null) {
+      prevFilterKeyRef.current = currentFilterKey;
+      return;
+    }
+    if (prevFilterKeyRef.current !== currentFilterKey) {
+      prevFilterKeyRef.current = currentFilterKey;
+      setCurrentPage(1);
+    }
+  }, [
+    isRestored,
     debouncedSearch,
     debouncedName,
     debouncedClientId,
@@ -202,6 +331,11 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
     setSelectedClientStage("All");
     setSelectedEngagementCategory("All");
     setCurrentPage(1);
+    try {
+      sessionStorage.removeItem(storageKey);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const activeFiltersCount = useMemo(() => {
@@ -230,6 +364,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
     createdByInput,
     isLeads,
     selectedClientStage,
+    selectedEngagementCategory,
   ]);
 
   const isCategoryActive = isLeads && selectedEngagementCategory !== "All";
@@ -242,14 +377,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
         : selectedClientStage
     : "Signed";
 
-  const {
-    data: clientsPage,
-    isLoading,
-    isFetching,
-    refetch,
-  } = useClients({
-    page: currentPage,
-    limit: pageSize,
+  const sharedFilterParams = {
     search: debouncedSearch || undefined,
     name: debouncedName || undefined,
     clientId: debouncedClientId || undefined,
@@ -260,10 +388,44 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
     salesLead: debouncedSalesLead || undefined,
     referredBy: debouncedReferredBy || undefined,
     createdBy: debouncedCreatedBy || undefined,
-    clientStage: fetchStage,
-    engagementCategory: isCategoryActive ? selectedEngagementCategory : undefined,
     topLevelOnly: true,
-  });
+  };
+
+  const {
+    data: clientsPage,
+    isLoading,
+    isFetching,
+    refetch,
+  } = useClients(
+    {
+      page: currentPage,
+      limit: pageSize,
+      ...sharedFilterParams,
+      clientStage: fetchStage,
+      engagementCategory: isCategoryActive ? selectedEngagementCategory : undefined,
+    },
+    { enabled: canViewClients && isRestored }
+  );
+
+  const {
+    data: newLeadsSummary,
+    refetch: refetchNewLeads,
+  } = useClients(
+    {
+      page: 1,
+      limit: 1,
+      ...sharedFilterParams,
+      clientStage: "Lead",
+    },
+    { enabled: isLeads && canViewClients && isRestored }
+  );
+
+  const refreshClients = async () => {
+    await Promise.all([
+      refetch(),
+      ...(isLeads ? [refetchNewLeads()] : []),
+    ]);
+  };
 
   const allClients: Client[] = useMemo(() => {
     return (clientsPage?.clients ?? []).map((c) => ({
@@ -337,7 +499,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
       await Promise.all(
         Array.from(selectedRows).map((clientId) => deleteClient(clientId))
       );
-      await refetch();
+      await refreshClients();
       setSelectedRows(new Set());
       toast.success(
         `${selectedRows.size} ${entityName.toLowerCase()}(s) deleted successfully`
@@ -365,7 +527,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
     try {
       await updateClientStage(pendingChange.clientId, pendingChange.stage);
       setShowConfirmDialog(false);
-      refetch();
+      refreshClients();
       toast.success(`${entityName} stage updated to ${pendingChange.stage}`);
     } catch (err: any) {
       setError(
@@ -404,7 +566,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
         channel,
         sentDate
       );
-      refetch();
+      refreshClients();
       toast.success(
         `${entityName} status updated to ${pendingStatusChange.status}`
       );
@@ -612,7 +774,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
               type="button"
               variant="outlined"
               size="small"
-              onClick={() => refetch()}
+              onClick={() => refreshClients()}
               disabled={isFetching}
               title="Refresh"
               sx={{
@@ -710,6 +872,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
             selectedStage={selectedClientStage}
             selectedEngagementCategory={selectedEngagementCategory}
             engagementCounts={clientsPage?.engagementCounts}
+            newLeadsCount={newLeadsSummary?.totalCount}
             onSelectStage={isLeads ? setSelectedClientStage : undefined}
             onSelectEngagementCategory={isLeads ? setSelectedEngagementCategory : undefined}
           />
@@ -832,7 +995,7 @@ export default function ClientsModule({ moduleType = "clients" }: ClientsModuleP
         )}
 
         {/* Loading State */}
-        {isLoading && allClients.length === 0 ? (
+        {(!isRestored || isLoading) && allClients.length === 0 ? (
           <Box sx={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", p: 4, gap: 1.5 }}>
             <Box sx={{ width: 36, height: 36, borderRadius: "10px", bgcolor: "rgba(37, 99, 235, 0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "#2563EB" }}>
               <RefreshOutlinedIcon sx={{ fontSize: 22 }} className="animate-spin" />
